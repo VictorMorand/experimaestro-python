@@ -1,4 +1,5 @@
 import logging
+import pytest
 from experimaestro.experiments.grid import (
     GenericParams,
     GridSearch,
@@ -398,3 +399,38 @@ def test_grid_search_duplicate_values_are_ignored(caplog):
 
     assert [c.lr for c in specs] == [0.01, 0.05]
     assert "parameter 'lr' in grid search (at index 2, same as index 0)" in caplog.text
+
+
+def test_single_element_generic_params_finalized_correctly():
+    """Single-element list/range/mult GenericParams must unwrap to their element, not None."""
+    # 1. No-grid path: all fields are single-element GenericParams
+    spec = MySpec(id="test", lr=0.1, batch_size=32, sub=MySubConfig(param=1))
+    spec.lr = GenericParams.from_any({"range_mult": [1e-4, 1, 2]})
+    spec.batch_size = GenericParams.from_any([64])
+    spec.sub.param = GenericParams.from_any({"range": [5, 6]})
+
+    specs, tags = generate_grid(spec)
+    assert len(specs) == 1
+    assert tags == [{}]
+    assert specs[0].lr == pytest.approx(1e-4)
+    assert specs[0].batch_size == 64
+    assert specs[0].sub.param == 5
+
+    # 2. Mixed path: 1-element list alongside a multi-element grid param
+    spec2 = MySpec(id="test", lr=0.1, batch_size=32)
+    spec2.lr = GenericParams.from_any([0.01, 0.001])
+    spec2.batch_size = GenericParams.from_any([128])
+
+    specs2, _ = generate_grid(spec2)
+    assert len(specs2) == 2
+    assert [c.lr for c in specs2] == [0.01, 0.001]
+    assert [c.batch_size for c in specs2] == [128, 128]
+
+
+def test_empty_range_generic_params_raises_value_error():
+    """An empty range (e.g. range(5, 5)) should raise ValueError rather than silently becoming None."""
+    spec = MySpec(id="test", lr=0.1, batch_size=32)
+    spec.batch_size = GenericParams.from_any({"range": [5, 5]})
+
+    with pytest.raises(ValueError, match="Empty GridSearch parameter for field 'batch_size'"):
+        generate_grid(spec)

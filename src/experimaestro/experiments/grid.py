@@ -250,7 +250,12 @@ def finalize_config(obj: Any):
         for f in attr.fields(type(obj)):
             val = getattr(obj, f.name)
             if isinstance(val, GenericParams) and not val.is_grid:
-                setattr(obj, f.name, val.value)
+                vals = val.as_list()
+                if not vals:
+                    raise ValueError(
+                        f"Empty GridSearch parameter for field '{f.name}': {val}"
+                    )
+                setattr(obj, f.name, vals[0])
             elif val is not None and not isinstance(val, (str, int, float, bool)):
                 from enum import Enum
 
